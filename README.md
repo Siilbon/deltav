@@ -4,6 +4,14 @@ A Python package for extracting and parsing data from Emerson DeltaV distributed
 
 ## Usage
 
+### Installation
+
+```bash
+pip install git+https://github.com/Siilbon/deltav.git
+```
+
+---
+
 ### `deltav.modules` — Module list from flat-file exports
 
 Parses the MODT, ANT, and DT flat-files from a DeltaV system download folder (D:/DeltaV/DVData/download) and joins them into a single DataFrame.

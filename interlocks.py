@@ -2,15 +2,16 @@ import re
 import pandas as pd
 from .utils import extract_block
 
-_MI_RE = re.compile(
-    r'MODULE_INSTANCE TAG="([^"]*)" PLANT_AREA="[^"]*" MODULE_CLASS="([^"]*)"'
+# Match to class based and unclassed modules
+_MODULE_RE = re.compile(
+    r'MODULE(_INSTANCE)? TAG="(?P<module>[^"]*)" PLANT_AREA="(?P<plant_area>[^"]*)"( MODULE_CLASS="(?P<module_class>[^"]*)")?'
 )
+_MODULE_DESC_RE = re.compile(r'DESCRIPTION="([^"]*)"')
+_ATTR_INST_RE = re.compile(r'ATTRIBUTE_INSTANCE NAME="([^"]*)"')
 # Matches ILK/ACT/TRK condition attribute names with either $ or / as separator
 _ATTR_NAME_RE = re.compile(
-    r'^(ILK|ACT|TRK)(\d+)[\$\/]CND(\d+)[\$\/](DESC|T_EXPRESSION)$'
+    r'^(?P<block_type>ILK|ACT|TRK)(?P<block_num>\d+)[\$\/]CND(?P<cnd_num>\d+)[\$\/](?P<field>DESC|T_EXPRESSION)$'
 )
-_ATTR_INST_RE = re.compile(r'ATTRIBUTE_INSTANCE NAME="([^"]*)"')
-_MOD_DESC_RE = re.compile(r'DESCRIPTION="([^"]*)"')
 _CV_RE = re.compile(r'CV="([^"]*)"')
 # Handles "" as escaped quotes inside EXPRESSION="..."
 _EXPR_RE = re.compile(r'EXPRESSION="((?:[^"]|"")*)"', re.S)
@@ -41,12 +42,14 @@ def parse_interlocks(fhx_data):
     """
     rows = []
 
-    for mi_m in _MI_RE.finditer(fhx_data):
-        tag = mi_m.group(1)
-        module_class = mi_m.group(2)
+    # Get all modules
+    for mi_m in _MODULE_RE.finditer(fhx_data):
+        module = mi_m.group('module')
+        module_class = mi_m.group('module_class')
+        plant_area = mi_m.group('plant_area')
         block = extract_block(fhx_data, mi_m.end())
 
-        mod_desc_m = _MOD_DESC_RE.search(block)
+        mod_desc_m = _MODULE_DESC_RE.search(block)
         mod_desc = mod_desc_m.group(1) if mod_desc_m else ''
 
         # Collect DESC and T_EXPRESSION per (type, block_num, cnd_num)
@@ -56,13 +59,12 @@ def parse_interlocks(fhx_data):
             name_m = _ATTR_NAME_RE.match(attr_m.group(1))
             if not name_m:
                 continue
+            block_type = name_m.group('block_type')
+            block_num = int(name_m.group('block_num'))
+            cnd_num = int(name_m.group('cnd_num'))
+            field = name_m.group('field')
 
-            blk_type = name_m.group(1)
-            block_num = int(name_m.group(2))
-            cnd_num = int(name_m.group(3))
-            field = name_m.group(4)
-
-            key = (blk_type, block_num, cnd_num)
+            key = (block_type, block_num, cnd_num)
             if key not in conditions:
                 conditions[key] = {}
 
@@ -74,12 +76,13 @@ def parse_interlocks(fhx_data):
             elif field == 'T_EXPRESSION':
                 conditions[key]['expression'] = _extract_value(attr_block)
 
-        for (blk_type, block_num, cnd_num), vals in conditions.items():
+        for (block_type, block_num, cnd_num), vals in conditions.items():
             rows.append({
-                'tag': tag,
+                'module': module,
                 'module_class': module_class,
+                'plant_area': plant_area,
                 'module_description': mod_desc,
-                'type': blk_type,
+                'type': block_type,
                 'block_num': block_num,
                 'cnd_num': cnd_num,
                 'description': vals.get('desc', ''),
